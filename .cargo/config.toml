@@ -1,0 +1,5 @@
+# Use Rust's bundled self-contained rust-lld on Windows GNU targets.
+# Avoids external MinGW gcc spec path-splitting when user profile paths contain spaces.
+[target.x86_64-pc-windows-gnu]
+linker = "rust-lld"
+rustflags = ["-C", "link-self-contained=yes"]

@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-rust:
+    name: Rust workspace checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: lavora_user
+          POSTGRES_PASSWORD: lavora_ci_password
+          POSTGRES_DB: lavora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U lavora_user -d lavora_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      LAVORA_ENV: test
+      DATABASE_URL: postgres://lavora_user:lavora_ci_password@127.0.0.1:5432/lavora_test
+      TEST_DATABASE_URL: postgres://lavora_user:lavora_ci_password@127.0.0.1:5432/lavora_test
+      SESSION_SECRET: ci-only-lavora-test-session-secret-key-at-least-32-bytes-long-01
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Run unit and PostgreSQL integration tests
+        run: cargo test --workspace
+
+      - name: Build workspace
+        run: cargo build --workspace
+
+  frontend-web:
+    name: Web frontend checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest unit tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
